@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Matching Game with Optional Timer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        background: #f4f6f8;
+        text-align: center;
+        padding: 20px;
+    }
+
+    input, select {
+        padding: 8px;
+        width: 230px;
+        margin: 5px;
+    }
+
+    button {
+        padding: 10px 20px;
+        font-size: 16px;
+        background: #2196F3;
+        color: white;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        margin: 5px;
+    }
+
+    button:disabled {
+        background: #9e9e9e;
+    }
+
+    .stored-item {
+        background: #fff;
+        padding: 10px;
+        margin: 6px auto;
+        border-radius: 6px;
+        max-width: 520px;
+        display: flex;
+        justify-content: space-between;
+    }
+
+    .delete-btn {
+        background: #f44336;
+        font-size: 14px;
+        padding: 5px 10px;
+    }
+
+    .scoreboard {
+        font-size: 18px;
+        font-weight: bold;
+        display: none;
+        margin: 10px;
+    }
+
+    .timer {
+        font-size: 20px;
+        color: #f44336;
+        font-weight: bold;
+    }
+
+    .game-container {
+        display: none;
+        justify-content: center;
+        gap: 40px;
+        margin-top: 20px;
+        flex-wrap: wrap;
+    }
+
+    .words, .clues {
+        background: #fff;
+        padding: 20px;
+        border-radius: 10px;
+        width: 260px;
+    }
+
+    .word {
+        background: #4CAF50;
+        color: white;
+        padding: 10px;
+        margin: 10px 0;
+        border-radius: 6px;
+        cursor: grab;
+    }
+
+    .word.locked {
+        background: #9e9e9e;
+        cursor: default;
+    }
+
+    .clue {
+        background: #e0e0e0;
+        padding: 12px;
+        margin: 12px 0;
+        border-radius: 6px;
+    }
+
+    .correct { background: #8BC34A; color: white; }
+    .wrong { background: #f44336; color: white; }
+</style>
+</head>
+
+<body>
+
+<h1>Matching Game</h1>
+
+<div id="storeSection">
+
+    <input id="wordInput" placeholder="Enter Column A">
+    <input id="clueInput" placeholder="Enter its match to Column B"><br>
+    <button onclick="storePair()">➕ Store</button><br><br>
+
+    <label><strong>Number of items:</strong></label><br>
+    <select id="wordCountSelect" disabled></select><br><br>
+
+    <label><strong>Use Timer?</strong></label><br>
+    <select id="useTimer" onchange="toggleTimerInput()">
+        <option value="no">No</option>
+        <option value="yes">Yes</option>
+    </select><br>
+
+    <input type="number" id="timeInput" placeholder="Time in seconds" style="display:none;"><br><br>
+
+    <button id="startBtn" onclick="startGame()" disabled>▶ Start Game</button>
+
+    <div id="storedList"></div>
+</div>
+
+<div class="scoreboard" id="scoreboard">
+    Score: <span id="score">0</span> / <span id="total">0</span>
+    <div class="timer" id="timerDisplay"></div>
+</div>
+
+<div class="game-container" id="gameContainer">
+    <div class="words" id="words"><h3>Column A</h3></div>
+    <div class="clues" id="clues"><h3>Column B</h3></div>
+</div>
+
+<button onclick="restartGame()" id="restartBtn" style="display:none;">🔄 Restart</button>
+
+<script>
+let storedPairs = [];
+let currentSet = [];
+let draggedWord = null;
+let score = 0;
+let timer = null;
+let timeLeft = 0;
+let initialTime = 0;
+
+function toggleTimerInput() {
+    timeInput.style.display = useTimer.value === "yes" ? "inline-block" : "none";
+}
+
+function storePair() {
+    if (!wordInput.value || !clueInput.value) return alert("Fill both fields");
+    storedPairs.push({ word: wordInput.value, clue: clueInput.value });
+    wordInput.value = clueInput.value = "";
+    updateList();
+}
+
+function updateList() {
+    storedList.innerHTML = "";
+    storedPairs.forEach((p, i) => {
+        storedList.innerHTML += `
+        <div class="stored-item">
+            <span><b>${p.word}</b> – ${p.clue}</span>
+            <button class="delete-btn" onclick="removePair(${i})">❌</button>
+        </div>`;
+    });
+
+    wordCountSelect.innerHTML = "";
+    if (storedPairs.length >= 2) {
+        startBtn.disabled = false;
+        wordCountSelect.disabled = false;
+        for (let i = 2; i <= storedPairs.length; i++) {
+            wordCountSelect.innerHTML += `<option value="${i}">${i} items</option>`;
+        }
+    } else {
+        startBtn.disabled = true;
+        wordCountSelect.disabled = true;
+    }
+}
+
+function removePair(i) {
+    storedPairs.splice(i, 1);
+    updateList();
+}
+
+function shuffle(arr) {
+    return arr.sort(() => Math.random() - 0.5);
+}
+
+function startTimer() {
+    clearInterval(timer);
+    timerDisplay.textContent = "Time: " + timeLeft + "s";
+    timer = setInterval(() => {
+        timeLeft--;
+        timerDisplay.textContent = "Time: " + timeLeft + "s";
+        if (timeLeft <= 0) {
+            clearInterval(timer);
+            endGame();
+        }
+    }, 1000);
+}
+
+function startGame() {
+    storeSection.style.display = "none";
+    gameContainer.style.display = "flex";
+    scoreboard.style.display = "block";
+    restartBtn.style.display = "inline-block";
+    buildGame();
+
+    if (useTimer.value === "yes") {
+        initialTime = parseInt(timeInput.value);
+        if (!initialTime || initialTime <= 0) return alert("Enter valid time");
+        timeLeft = initialTime;
+        startTimer();
+    }
+}
+
+function buildGame() {
+    words.innerHTML = "<h3>Column A</h3>";
+    clues.innerHTML = "<h3>Column B</h3>";
+    score = 0;
+    scoreSpan.textContent = score;
+
+    currentSet = shuffle([...storedPairs]).slice(0, wordCountSelect.value);
+    total.textContent = currentSet.length;
+
+    shuffle([...currentSet]).forEach(item => {
+        const w = document.createElement("div");
+        w.className = "word";
+        w.textContent = item.word;
+        w.draggable = true;
+        w.id = item.word;
+        w.ondragstart = () => draggedWord = w;
+        words.appendChild(w);
+    });
+
+    shuffle([...currentSet]).forEach(item => {
+        const c = document.createElement("div");
+        c.className = "clue";
+        c.textContent = item.clue;
+        c.dataset.answer = item.word;
+
+        c.ondragover = e => e.preventDefault();
+        c.ondrop = () => {
+            if (!draggedWord) return;
+
+            draggedWord.draggable = false;
+            draggedWord.classList.add("locked");
+            c.ondrop = null;
+
+            if (draggedWord.id === c.dataset.answer) {
+                c.textContent = draggedWord.textContent + " ✔";
+                c.classList.add("correct");
+                score++;
+                scoreSpan.textContent = score;
+            } else {
+                c.textContent = draggedWord.textContent + " ✖";
+                c.classList.add("wrong");
+            }
+
+            draggedWord.style.display = "none";
+            draggedWord = null;
+
+            checkPerfectScore(); // Check after each move
+        };
+        clues.appendChild(c);
+    });
+}
+
+// Check for perfect score
+function checkPerfectScore() {
+    if (score === currentSet.length) {
+        showPerfectScorePopup();
+    }
+}
+
+// Colorful popup for perfect score
+function showPerfectScorePopup() {
+    const popup = document.createElement("div");
+    popup.innerHTML = "🎉 You got a perfect score. Congratulations! 🎉";
+    popup.style.position = "fixed";
+    popup.style.top = "50%";
+    popup.style.left = "50%";
+    popup.style.transform = "translate(-50%, -50%)";
+    popup.style.background = "linear-gradient(45deg, #FF6B6B, #FFD93D, #6BCB77, #4D96FF)";
+    popup.style.color = "white";
+    popup.style.padding = "30px 50px";
+    popup.style.borderRadius = "20px";
+    popup.style.fontSize = "24px";
+    popup.style.fontWeight = "bold";
+    popup.style.textAlign = "center";
+    popup.style.zIndex = 9999;
+    popup.style.boxShadow = "0 0 20px rgba(0,0,0,0.4)";
+    popup.style.animation = "pop 1s ease-in-out";
+
+    document.body.appendChild(popup);
+
+    setTimeout(() => {
+        popup.remove();
+    }, 4000);
+}
+
+function endGame() {
+    alert("Time is up!");
+    document.querySelectorAll(".word").forEach(w => w.draggable = false);
+}
+
+function restartGame() {
+    clearInterval(timer);
+
+    if (useTimer.value === "yes") {
+        timeLeft = initialTime;   // Reset timer to initial value
+        startTimer();
+    } else {
+        timerDisplay.textContent = "";
+    }
+
+    buildGame();
+}
+
+const scoreSpan = document.getElementById("score");
+const total = document.getElementById("total");
+const timerDisplay = document.getElementById("timerDisplay");
+</script>
+
+</body>
+</html>
